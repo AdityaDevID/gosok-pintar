@@ -105,6 +105,9 @@ jobs:
             echo "KS_ALIAS=gosokpintar"
           } >> "$GITHUB_ENV"
 
+      - name: Pasang Pillow (untuk ikon)
+        run: python3 -m pip install pillow --break-system-packages || python3 -m pip install pillow
+
       - name: Buat proyek Android
         run: |
           npx cap add android

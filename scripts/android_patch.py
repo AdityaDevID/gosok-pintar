@@ -47,6 +47,25 @@ g.write_text(t, encoding='utf-8')
 
 # ---------- ikon ----------
 src = ROOT / 'resources/android'
+if not (src / 'splash_logo.png').exists():
+    # folder resources/android hilang: buat ulang otomatis dari gambar sumber
+    from PIL import Image, ImageDraw
+    base = ROOT / 'resources'
+    icon = Image.open(base / 'icon.png').convert('RGBA')
+    fgi = Image.open(base / 'icon-foreground.png').convert('RGBA')
+    logo = Image.open(base / 'logo.png').convert('RGBA')
+    msk = Image.new('L', (1024, 1024), 0)
+    ImageDraw.Draw(msk).ellipse([0, 0, 1023, 1023], fill=255)
+    rnd = Image.new('RGBA', (1024, 1024), (0, 0, 0, 0))
+    rnd.paste(icon.resize((1024, 1024)), (0, 0), msk)
+    sizes = {'mdpi': (48, 108), 'hdpi': (72, 162), 'xhdpi': (96, 216), 'xxhdpi': (144, 324), 'xxxhdpi': (192, 432)}
+    for k, (a, f) in sizes.items():
+        d = src / f'mipmap-{k}'
+        d.mkdir(parents=True, exist_ok=True)
+        icon.resize((a, a), Image.LANCZOS).save(d / 'ic_launcher.png')
+        rnd.resize((a, a), Image.LANCZOS).save(d / 'ic_launcher_round.png')
+        fgi.resize((f, f), Image.LANCZOS).save(d / 'ic_launcher_foreground.png')
+    logo.resize((720, 424), Image.LANCZOS).save(src / 'splash_logo.png')
 for d in src.glob('mipmap-*'):
     dst = RES / d.name
     dst.mkdir(parents=True, exist_ok=True)
