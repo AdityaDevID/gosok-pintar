@@ -1,0 +1,160 @@
+name: Build & Release
+
+# Build APK (Android) dan EXE (Windows), lalu langsung dipasang ke GitHub Release.
+# Tanpa upload-artifact: file langsung diunggah ke Release lewat `gh release upload`.
+#
+# Secret yang dibutuhkan (Settings > Secrets and variables > Actions):
+#   GH_PAT     : Personal Access Token (classic, scope "repo") - membuat Release & menyimpan keystore
+#   REPO_NAME  : nama repo, format  pemilik/nama-repo   (contoh: adityadevid/gosok-pintar)
+# Keystore Android dibuat OTOMATIS saat build pertama, lalu disimpan ke secret
+# ANDROID_KEYSTORE_B64 + ANDROID_KEYSTORE_PASS lewat GH_PAT (dipakai ulang di build berikutnya).
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag rilis (contoh: v1.0.0)'
+        required: true
+        default: 'v1.0.0'
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  GH_TOKEN: ${{ secrets.GH_PAT }}
+  REPO: ${{ secrets.REPO_NAME || github.repository }}
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+
+jobs:
+  release:
+    name: Buat Release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cek secret
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::Secret GH_PAT belum diisi. Buat Personal Access Token (scope repo) lalu simpan sebagai secret GH_PAT."
+            exit 1
+          fi
+          case "$REPO" in */*) ;; *) echo "::error::Secret REPO_NAME harus berformat pemilik/nama-repo"; exit 1;; esac
+
+      - name: Buat atau perbarui Release
+        run: |
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            echo "Release $TAG sudah ada, perbarui catatannya."
+            gh release edit "$TAG" --repo "$REPO" --title "Gosok Pintar $TAG" --notes-file RELEASE_NOTES.md
+          else
+            gh release create "$TAG" --repo "$REPO" --target "${{ github.sha }}" \
+              --title "Gosok Pintar $TAG" --notes-file RELEASE_NOTES.md
+          fi
+
+  android:
+    name: Android APK
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Versi
+        run: |
+          echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
+
+      - name: Pasang dependensi
+        run: npm ci --ignore-scripts
+
+      - name: Siapkan keystore (otomatis)
+        run: |
+          set -e
+          KS="$RUNNER_TEMP/gosokpintar.keystore"
+          if [ -n "${{ secrets.ANDROID_KEYSTORE_B64 }}" ] && [ -n "${{ secrets.ANDROID_KEYSTORE_PASS }}" ]; then
+            echo "Memakai keystore yang sudah tersimpan."
+            PASS="${{ secrets.ANDROID_KEYSTORE_PASS }}"
+            echo "::add-mask::$PASS"
+            echo "${{ secrets.ANDROID_KEYSTORE_B64 }}" | base64 -d > "$KS"
+          else
+            echo "Membuat keystore baru dan menyimpannya ke secret repo."
+            PASS="$(openssl rand -hex 16)"
+            echo "::add-mask::$PASS"
+            keytool -genkeypair -noprompt -keystore "$KS" -alias gosokpintar -keyalg RSA -keysize 2048 \
+              -validity 36500 -storepass "$PASS" -keypass "$PASS" \
+              -dname "CN=Gosok Pintar, OU=App, O=Gosok Pintar, C=ID"
+            base64 -w0 "$KS" | gh secret set ANDROID_KEYSTORE_B64 --repo "$REPO"
+            printf '%s' "$PASS" | gh secret set ANDROID_KEYSTORE_PASS --repo "$REPO"
+          fi
+          {
+            echo "KS_FILE=$KS"
+            echo "KS_PASS=$PASS"
+            echo "KS_ALIAS=gosokpintar"
+          } >> "$GITHUB_ENV"
+
+      - name: Buat proyek Android
+        run: |
+          npx cap add android
+          python3 scripts/android_patch.py
+          npx cap sync android
+
+      - name: Build APK release
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon --stacktrace
+
+      - name: Unggah APK ke Release
+        run: |
+          APK="android/app/build/outputs/apk/release/app-release.apk"
+          test -f "$APK" || { echo "::error::APK tidak ditemukan"; ls -R android/app/build/outputs || true; exit 1; }
+          OUT="GosokPintar-${VERSION}.apk"
+          cp "$APK" "$OUT"
+          gh release upload "$TAG" "$OUT" --repo "$REPO" --clobber
+
+  windows:
+    name: Windows EXE
+    needs: release
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Versi
+        run: |
+          echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
+
+      - name: Pasang dependensi
+        run: npm ci
+
+      - name: Build EXE (installer + portable)
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          npm pkg set version="$VERSION"
+          npx electron-builder --win --publish never
+
+      - name: Unggah EXE ke Release
+        run: |
+          ls -la dist
+          gh release upload "$TAG" "dist/GosokPintar-${VERSION}-Setup.exe" "dist/GosokPintar-${VERSION}-Portable.exe" --repo "$REPO" --clobber

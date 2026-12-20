@@ -1,0 +1,14 @@
+{
+  "appId": "com.gosokpintar.app",
+  "appName": "Gosok Pintar",
+  "webDir": "www",
+  "backgroundColor": "#2f6bff",
+  "android": {
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "CapacitorHttp": {
+      "enabled": true
+    }
+  }
+}

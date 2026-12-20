@@ -1,0 +1,50 @@
+{
+  "name": "gosok-pintar",
+  "version": "1.0.0",
+  "description": "Gosok Pintar - Main kuis, gosok hadiahnya! Game kuis interaktif dengan kartu gosok.",
+  "author": "Gosok Pintar",
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "electron/main.js",
+  "scripts": {
+    "start": "electron .",
+    "icons": "python3 scripts/make_icons.py",
+    "dist:win": "electron-builder --win --publish never",
+    "cap:add": "cap add android",
+    "cap:sync": "cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.6.11",
+    "@capacitor/app": "^7.1.2",
+    "@capacitor/core": "^7.6.11"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.6.11",
+    "electron": "^38.8.6",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.gosokpintar.app",
+    "productName": "Gosok Pintar",
+    "copyright": "Gosok Pintar",
+    "directories": { "output": "dist", "buildResources": "build" },
+    "files": ["electron/**/*", "www/**/*", "package.json"],
+    "asar": true,
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        { "target": "nsis", "arch": ["x64"] },
+        { "target": "portable", "arch": ["x64"] }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "artifactName": "GosokPintar-${version}-Setup.${ext}"
+    },
+    "portable": {
+      "artifactName": "GosokPintar-${version}-Portable.${ext}"
+    }
+  }
+}
